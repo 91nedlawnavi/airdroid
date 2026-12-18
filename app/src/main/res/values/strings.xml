@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">airdroid probe</string>
+    <string name="device_info">%1$s · Android %2$s</string>
+    <string name="aware_title">Wi-Fi Aware</string>
+    <string name="aware_unsupported">This Android build does not advertise Wi-Fi Aware.</string>
+    <string name="aware_unavailable">This build advertises Wi-Fi Aware, but it is currently unavailable. Turn on Wi-Fi and disable any hotspot.</string>
+    <string name="aware_available">Available through Android’s public API.</string>
+    <string name="discovery_title">AirDrop on the same Wi-Fi</string>
+    <string name="discovery_setup">Connect both phones to the same Wi-Fi and enable AirDrop’s Everyone for 10 Minutes setting on the iPhone.</string>
+    <string name="discover_button">Look for AirDrop services</string>
+    <string name="discovery_running">Looking for a local AirDrop service…</string>
+    <string name="discovery_found">Found an AirDrop service. Transfer capability still needs testing.</string>
+    <string name="discovery_empty">No AirDrop service appeared on the local network. This does not determine whether a direct connection is possible.</string>
+    <string name="discovery_failed">Android could not start local discovery.</string>
+    <string name="discovery_error_code">Android could not start local discovery (code %1$d).</string>
+</resources>
