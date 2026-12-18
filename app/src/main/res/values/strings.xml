@@ -31,4 +31,27 @@
     <string name="signal_empty">No legacy AirDrop Bluetooth signal appeared during the scan.</string>
     <string name="signal_failed">Android could not start Bluetooth scanning.</string>
     <string name="signal_error_code">Android could not start Bluetooth scanning (code %1$d).</string>
+    <string name="p2p_title">Wi-Fi Direct discovery</string>
+    <string name="p2p_setup">Disconnect from the router and leave Wi-Fi and Location on. The Android control uses a second phone with this probe.</string>
+    <string name="p2p_scan_button">Scan Wi-Fi Direct</string>
+    <string name="p2p_control_button">Publish Android control</string>
+    <string name="p2p_unsupported">Wi-Fi Direct is unavailable on this Android build.</string>
+    <string name="p2p_nearby_denied">Allow Nearby devices to use Wi-Fi Direct.</string>
+    <string name="p2p_location_denied">Allow precise location to use Wi-Fi Direct on this Android version.</string>
+    <string name="p2p_starting">Starting Wi-Fi Direct…</string>
+    <string name="p2p_start_timeout">Android did not confirm Wi-Fi Direct startup.</string>
+    <string name="p2p_disconnected">Android disconnected the Wi-Fi Direct session. The run ended.</string>
+    <string name="p2p_unavailable">Could not use Wi-Fi Direct. Check Wi-Fi, Location, and app permissions.</string>
+    <string name="p2p_action_failed">Wi-Fi Direct failed to %1$s (Android code %2$d).</string>
+    <string name="p2p_publish_step">publish the Android control</string>
+    <string name="p2p_listen_step">make the Android control discoverable</string>
+    <string name="p2p_query_step">register the service query</string>
+    <string name="p2p_scan_step">start scanning</string>
+    <string name="p2p_control_running">Android control published for 60 seconds. Start the scan on the other Android phone.</string>
+    <string name="p2p_control_done">Android control publication ended.</string>
+    <string name="p2p_scan_running">Scanning Wi-Fi Direct for an AirDrop service for 25 seconds…</string>
+    <string name="p2p_scan_empty">No AirDrop service response over Wi-Fi Direct in 25 seconds.</string>
+    <string name="p2p_control_found">Found the Android control over Wi-Fi Direct.</string>
+    <string name="p2p_match_found">Found an AirDrop service response over Wi-Fi Direct. Peer identity and connection are unverified.</string>
+    <string name="p2p_cancelled">Wi-Fi Direct run ended when the probe left the foreground.</string>
 </resources>

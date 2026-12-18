@@ -2,11 +2,11 @@
 
 airdroid is an Android project for sharing files directly with the built-in AirDrop on iPhone. The target is a regular Android app that works across vendors, starting with the OPPO Reno14 5G on stock ColorOS. A successful transfer uses the usual AirDrop recipient picker and acceptance prompt on iPhone and works without an iPhone app, a shared router, or vendor-specific Quick Share support.
 
-The current build is v0.3, a device probe. The Reno14 can hear the iPhone’s legacy AirDrop announcement using Android’s public Bluetooth API. Establishing the direct Wi-Fi connection and transferring a file are the next milestones.
+The current build is v0.4, a device probe with a router-free Wi-Fi Direct service scan. The Reno14 can hear the iPhone’s legacy AirDrop announcement using Android’s public Bluetooth API. A direct AirDrop connection and file transfer remain unverified.
 
 ## Verified on hardware
 
-Tested on a stock OPPO Reno14 5G (CPH2737, Android 16, ColorOS 16.1.0) and an iPhone 13 mini.
+The v0.3 results below are from a stock OPPO Reno14 5G (CPH2737, Android 16, ColorOS 16.1.0) and an iPhone 13 mini. See the [v0.4 hardware results](docs/testing/direct-wifi.md#real-hardware) for the separate Wi-Fi Direct scans.
 
 | Test | Result |
 | --- | --- |
@@ -37,6 +37,10 @@ Optionally check the official feature separately. From Android's share sheet, se
 
 To test the opposite Bluetooth direction, tap **Listen for AirDrop** once with the iPhone idle. Then open **Share → AirDrop** on the iPhone without selecting a recipient and repeat the scan. The scanner matches the legacy announcement header and reports whether it saw a match. It does not read peer identities or contact fields. Android can filter some beacons for apps that do not request location access. [AirDrop discovery](https://support.apple.com/guide/security/airdrop-security-sec2261183f4/web), [Android Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions)
 
+## Probe direct Wi-Fi
+
+Run **Scan Wi-Fi Direct** with the phones disconnected from infrastructure Wi-Fi and their Wi-Fi radios still on. This uses Android’s pre-association P2P service discovery and runs separately from the shared-LAN scans. A Wi-Fi Direct response verifies discovery only. The [AD-2 test plan](docs/testing/direct-wifi.md) compares the public APIs with AirDrop’s transports and describes the Android and Apple controls.
+
 ## Build and install
 
 Use JDK 17 or 21, Android SDK Platform 36, and Android Build Tools 36.0.0. The app supports Android 8.0 and later. Android Studio can install the required SDK components, or set `ANDROID_HOME` to an SDK with those components installed.
@@ -50,6 +54,6 @@ On Windows, use `gradlew.bat` instead of `./gradlew`.
 
 ## Next milestones
 
-1. Use a working AirDrop exchange as a control to identify how the iPhone exposes its direct Wi-Fi service. Check whether a stock Android app can reach that service on the Reno14.
+1. Run the [direct Wi-Fi controls](docs/testing/direct-wifi.md) to identify the iPhone’s active transport and check whether the Reno14 can discover its service.
 2. Send a small file from Android to iPhone with AirDrop set to **Everyone for 10 Minutes**. With both devices disconnected from any Wi-Fi network and both radios still enabled, verify that the iPhone shows its normal AirDrop prompt, the recipient accepts, and the transferred file matches the original.
 3. Add Android receive with a local acceptance prompt and repeat both directions across several Android vendors and iOS versions. Record which phones can use each transport. Support for every Android handset is an ambition with hardware and OS limits, so publish the tested device matrix before claiming compatibility.

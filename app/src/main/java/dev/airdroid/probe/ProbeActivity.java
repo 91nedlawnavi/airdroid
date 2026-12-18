@@ -31,9 +31,11 @@ import android.widget.TextView;
 import java.util.Collections;
 
 public final class ProbeActivity extends Activity {
-    private static final String AIRDROP_SERVICE = "_airdrop._tcp";
+    static final String AIRDROP_SERVICE = "_airdrop._tcp";
     private static final int ADVERTISE_PERMISSION_REQUEST = 1;
     private static final int SCAN_PERMISSION_REQUEST = 2;
+    private static final int P2P_SCAN_PERMISSION_REQUEST = 3;
+    private static final int P2P_CONTROL_PERMISSION_REQUEST = 4;
     private static final int APPLE_COMPANY_ID = 0x004c;
     private static final byte AIRDROP_MESSAGE_TYPE = 0x05;
     private static final byte AIRDROP_MESSAGE_LENGTH = 0x12;
@@ -66,6 +68,10 @@ public final class ProbeActivity extends Activity {
     private Button discover;
     private Button discoverBluetooth;
     private Button scanSignal;
+    private Button p2pScan;
+    private Button p2pControl;
+    private TextView p2pStatus;
+    private P2pProbe p2pProbe;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -85,6 +91,12 @@ public final class ProbeActivity extends Activity {
         signalStatus = findViewById(R.id.signal_status);
         scanSignal = findViewById(R.id.scan_signal);
         scanSignal.setOnClickListener(view -> startSignalScan());
+        p2pStatus = findViewById(R.id.p2p_status);
+        p2pScan = findViewById(R.id.p2p_scan);
+        p2pControl = findViewById(R.id.p2p_control);
+        p2pProbe = new P2pProbe(this, main, p2pStatus::setText, this::setDiscoveryButtonsEnabled);
+        p2pScan.setOnClickListener(view -> startP2p(false));
+        p2pControl.setOnClickListener(view -> startP2p(true));
     }
 
     @Override
@@ -109,6 +121,7 @@ public final class ProbeActivity extends Activity {
         if (activeSignalScan != null) {
             finishSignalScan("");
         }
+        p2pProbe.cancel();
         super.onStop();
     }
 
@@ -193,7 +206,35 @@ public final class ProbeActivity extends Activity {
             } else {
                 signalStatus.setText(R.string.signal_permission_denied);
             }
+        } else if (requestCode == P2P_SCAN_PERMISSION_REQUEST
+                || requestCode == P2P_CONTROL_PERMISSION_REQUEST) {
+            if (checkSelfPermission(p2pPermission()) == PackageManager.PERMISSION_GRANTED) {
+                p2pProbe.start(requestCode == P2P_CONTROL_PERMISSION_REQUEST);
+            } else {
+                p2pStatus.setText(Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                        ? R.string.p2p_nearby_denied : R.string.p2p_location_denied);
+            }
         }
+    }
+
+    private void startP2p(boolean publish) {
+        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI_DIRECT)) {
+            p2pStatus.setText(R.string.p2p_unsupported);
+            return;
+        }
+        if (checkSelfPermission(p2pPermission()) != PackageManager.PERMISSION_GRANTED) {
+            String[] permissions = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    ? new String[] {Manifest.permission.NEARBY_WIFI_DEVICES}
+                    : new String[] {Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
+            requestPermissions(permissions, publish ? P2P_CONTROL_PERMISSION_REQUEST : P2P_SCAN_PERMISSION_REQUEST);
+            return;
+        }
+        p2pProbe.start(publish);
+    }
+
+    private String p2pPermission() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION;
     }
 
     private BluetoothAdapter bluetoothAdapter() {
@@ -355,5 +396,7 @@ public final class ProbeActivity extends Activity {
         discover.setEnabled(enabled);
         discoverBluetooth.setEnabled(enabled);
         scanSignal.setEnabled(enabled);
+        p2pScan.setEnabled(enabled);
+        p2pControl.setEnabled(enabled);
     }
 }

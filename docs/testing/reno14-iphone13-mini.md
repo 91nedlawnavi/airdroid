@@ -70,3 +70,5 @@ Lint warned that some attributes are ignored on older Android versions and that 
 Follow the [build and device steps](../../README.md#build-and-install) and the [probe instructions](../../README.md#try-the-probe-on-a-reno14). Test idle listening and picker-open listening separately, and report the two LAN scans separately. Include the iOS version in new reports so results can be compared across releases.
 
 Useful follow-ups are reproducing the Bluetooth result on another stock Android phone, checking whether the Bluetooth-assisted LAN result differs across iOS versions, and using a working Apple-to-Apple AirDrop exchange as a control when investigating direct Wi-Fi. See [Contributing](../../CONTRIBUTING.md) for the report format.
+
+Probe v0.4 adds a separate [direct Wi-Fi experiment and hardware log](direct-wifi.md).
