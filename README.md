@@ -17,6 +17,8 @@ Tested on a stock OPPO Reno14 5G (CPH2737, Android 16, ColorOS 16.1.0) and an iP
 
 The iPhone still showed **No People Found**. The probe observes discovery signals and has yet to establish a connection or register the Reno14 as a recipient.
 
+The [hardware test log](docs/testing/reno14-iphone13-mini.md) includes the recorded output, setup failures, and checks still to run. See [Contributing](CONTRIBUTING.md) for test instructions and a [device report template](https://github.com/91nedlawnavi/airdroid/issues/new?template=device-test.md).
+
 ## What we know
 
 - The Reno14 5G's documented **Share to iPhone** flow uses O+ Connect on iOS. Google’s separate Quick Share integration works both ways with stock AirDrop. It launched on Pixel 10 and expanded to other phones. Google’s device list includes some OPPO Find models and does not list the Reno14 5G. [OPPO Reno14 documentation](https://www.oppo.com/ae/smartphones/series-reno/reno14/), [Google’s launch announcement](https://blog.google/products-and-platforms/platforms/android/quick-share-airdrop/), [Google’s compatibility list](https://www.android.com/intl/en_us/quick-share/with-iphone/)
