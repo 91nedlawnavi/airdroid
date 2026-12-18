@@ -2,7 +2,20 @@
 
 airdroid is an Android project for sharing files directly with the built-in AirDrop on iPhone. The target is a regular Android app that works across vendors, starting with the OPPO Reno14 5G on stock ColorOS. A successful transfer uses the usual AirDrop recipient picker and acceptance prompt on iPhone and works without an iPhone app, a shared router, or vendor-specific Quick Share support.
 
-The first build is a device probe. It reports Wi-Fi Aware availability and checks whether Android can see any AirDrop service over local Wi-Fi. It does not transfer files yet.
+The current build is v0.3, a device probe. The Reno14 can hear the iPhone’s legacy AirDrop announcement using Android’s public Bluetooth API. Establishing the direct Wi-Fi connection and transferring a file are the next milestones.
+
+## Verified on hardware
+
+Tested on a stock OPPO Reno14 5G (CPH2737, Android 16, ColorOS 16.1.0) and an iPhone 13 mini.
+
+| Test | Result |
+| --- | --- |
+| Listen for AirDrop with the iPhone idle, then with its AirDrop picker open | No matching signal while idle. The Reno14 detected a legacy AirDrop announcement with the picker open. |
+| Send a legacy AirDrop announcement from the Reno14 | Android reported that Bluetooth advertising started. The experiment did not verify receipt on the iPhone. |
+| Look for an AirDrop service on shared Wi-Fi | No service on either the plain scan or the scan that followed the Bluetooth advertisement. |
+| Check Wi-Fi features exposed by ColorOS | Wi-Fi Direct was advertised. Wi-Fi Aware was absent from Android’s reported features. |
+
+The iPhone still showed **No People Found**. The probe observes discovery signals and has yet to establish a connection or register the Reno14 as a recipient.
 
 ## What we know
 
@@ -15,9 +28,12 @@ The first build is a device probe. It reports Wi-Fi Aware availability and check
 1. Open **airdroid probe** and record the Wi-Fi Aware status. If advertised but unavailable, turn on Wi-Fi and turn off the hotspot, then check again.
 2. On a nearby iPhone and the Reno14, enable Wi-Fi and Bluetooth and join the same Wi-Fi network. Set the iPhone’s AirDrop to **Everyone for 10 Minutes**. Keep both phones unlocked.
 3. In airdroid, tap **Look for AirDrop services**. The search ends after 15 seconds or when Android reports an AirDrop DNS-SD service. For a useful comparison, repeat the scan with AirDrop receiving turned off and without other AirDrop devices nearby. The probe displays only whether it saw a service. It does not identify which Apple device advertised it.
-4. Record the Reno14 model and ColorOS version, the iPhone model and iOS version, and both scan results. A negative scan only says that Android did not see an AirDrop advertisement on that network during the test. It does not test Bluetooth discovery or a direct Wi-Fi connection.
+4. Tap **Try with a Bluetooth signal** and allow Nearby devices if Android asks. The app sends a short legacy discovery advertisement with empty identity fields and repeats the LAN scan. Wait for both the Bluetooth advertising status and the discovery result. [WarpShare’s legacy announcement](https://github.com/MoKee/android_packages_apps_WarpShare/blob/mkq-mr1/app/src/main/java/org/mokee/warpshare/airdrop/AirDropBleController.java)
+5. Record the Reno14 model and ColorOS version, the iPhone model and iOS version, and the scan results. Android confirming that Bluetooth advertising started does not tell us whether the iPhone received or acted on it. A negative scan does not test a direct peer-to-peer Wi-Fi connection.
 
 Optionally check the official feature separately. From Android's share sheet, select **Quick Share** with the iPhone's AirDrop still set to **Everyone for 10 Minutes**. If the iPhone appears as a nearby recipient and shows Apple’s AirDrop acceptance prompt, that phone can already send through the official integration. For the reverse direction, open **Receive** in Quick Share and look for the Reno14 in the iPhone’s AirDrop picker. [Google’s instructions](https://www.android.com/intl/en_us/quick-share/with-iphone/)
+
+To test the opposite Bluetooth direction, tap **Listen for AirDrop** once with the iPhone idle. Then open **Share → AirDrop** on the iPhone without selecting a recipient and repeat the scan. The scanner matches the legacy announcement header and reports whether it saw a match. It does not read peer identities or contact fields. Android can filter some beacons for apps that do not request location access. [AirDrop discovery](https://support.apple.com/guide/security/airdrop-security-sec2261183f4/web), [Android Bluetooth permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions)
 
 ## Build and install
 
@@ -32,6 +48,6 @@ On Windows, use `gradlew.bat` instead of `./gradlew`.
 
 ## Next milestones
 
-1. On stock devices, validate discovery in both directions and reproduce a transfer of one small file from Android to iPhone with AirDrop set to **Everyone for 10 Minutes**. Shared Wi-Fi is a useful test condition for this step.
-2. Repeat the transfer with both devices disconnected from any Wi-Fi network and both radios still enabled. Verify that the iPhone shows its normal AirDrop prompt, the recipient accepts, and the transferred file matches the original.
+1. Use a working AirDrop exchange as a control to identify how the iPhone exposes its direct Wi-Fi service. Check whether a stock Android app can reach that service on the Reno14.
+2. Send a small file from Android to iPhone with AirDrop set to **Everyone for 10 Minutes**. With both devices disconnected from any Wi-Fi network and both radios still enabled, verify that the iPhone shows its normal AirDrop prompt, the recipient accepts, and the transferred file matches the original.
 3. Add Android receive with a local acceptance prompt and repeat both directions across several Android vendors and iOS versions. Record which phones can use each transport. Support for every Android handset is an ambition with hardware and OS limits, so publish the tested device matrix before claiming compatibility.
