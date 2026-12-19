@@ -10,8 +10,11 @@ import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+
+import dev.airdroid.probe.StagedReceiver;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -30,6 +33,9 @@ public final class ReceiverActivity extends Activity {
 
     private NsdManager nsd;
     private Button control;
+    private Button staged;
+    private CheckBox bundle;
+    private CheckBox separate;
     private TextView status;
     private Run active;
     private Run displayed;
@@ -59,16 +65,34 @@ public final class ReceiverActivity extends Activity {
         control.setText("Start receiver test");
         control.setOnClickListener(view -> {
             if (active == null) {
-                start();
+                start(false);
             } else {
                 finish(active, "Stopped after " + active.elapsed() + ".");
             }
         });
         layout.addView(control);
 
+        staged = new Button(this);
+        staged.setText("Answer picker in stages");
+        staged.setOnClickListener(view -> start(true));
+        layout.addView(staged);
+
+        separate = new CheckBox(this);
+        separate.setText("Answer TXT and SRV separately");
+        layout.addView(separate);
+        bundle = new CheckBox(this);
+        bundle.setText("Include addresses with service details");
+        layout.addView(bundle);
+        separate.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) bundle.setChecked(false);
+            bundle.setEnabled(!checked);
+        });
+        separate.setChecked(true);
+
         status = new TextView(this);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setText("Ready to advertise and listen for a TCP connection for up to 60 seconds.");
+        status.setText("Use the standard Android service or reply in stages on the Reno hotspot. "
+                + "The listener closes the first TCP connection without reading data.");
         layout.addView(status);
         setContentView(layout);
     }
@@ -81,9 +105,9 @@ public final class ReceiverActivity extends Activity {
         super.onStop();
     }
 
-    private void start() {
+    private void start(boolean inStages) {
         displayed = null;
-        if (nsd == null) {
+        if (!inStages && nsd == null) {
             status.setText("Android network service discovery is unavailable.");
             return;
         }
@@ -96,16 +120,29 @@ public final class ReceiverActivity extends Activity {
             return;
         }
 
-        Run run = new Run(server);
+        String id = String.format(Locale.ROOT, "%012x", random.nextLong() & 0xffffffffffffL);
+        Run run = new Run(server, inStages
+                ? new StagedReceiver(id, server.getLocalPort(), bundle.isChecked(), separate.isChecked())
+                : null);
         active = run;
         displayed = run;
         control.setText("Stop receiver test");
+        staged.setEnabled(false);
+        separate.setEnabled(false);
+        bundle.setEnabled(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        status.setText(run.portLabel() + "\nRegistering the local DNS-SD service…");
-        main.postDelayed(run.timeout, RUN_LIMIT_MS);
+        main.postDelayed(run.timeout, run.limitMs());
+        if (inStages) {
+            status.setText(run.portLabel() + "\nJoining mDNS groups on ap0…");
+            run.responder.start(() -> main.post(run.refresh),
+                    () -> main.post(() -> finish(run, "Could not listen on the hotspot.")));
+            new Thread(run::listen, "receiver-test-accept").start();
+            return;
+        }
 
+        status.setText(run.portLabel() + "\nRegistering the local DNS-SD service…");
         NsdServiceInfo service = new NsdServiceInfo();
-        service.setServiceName(String.format(Locale.ROOT, "%012x", random.nextLong() & 0xffffffffffffL));
+        service.setServiceName(id);
         service.setServiceType("_airdrop._tcp");
         service.setPort(run.port);
         service.setAttribute("flags", "137");
@@ -134,9 +171,14 @@ public final class ReceiverActivity extends Activity {
         }
         active = null;
         main.removeCallbacks(run.timeout);
+        main.removeCallbacks(run.refresh);
+        if (run.responder != null) run.responder.close();
         close(run.server);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         control.setText("Start receiver test");
+        staged.setEnabled(true);
+        separate.setEnabled(true);
+        bundle.setEnabled(!separate.isChecked());
         status.setText(run.portLabel() + "\n" + run.registrationLabel() + "\n" + outcome);
         run.unregister();
     }
@@ -151,16 +193,29 @@ public final class ReceiverActivity extends Activity {
 
     private final class Run implements NsdManager.RegistrationListener {
         final ServerSocket server;
+        final StagedReceiver responder;
         final int port;
         final long startedAt = SystemClock.elapsedRealtime();
         final Runnable timeout = () -> finish(this, "No TCP connection in " + elapsed() + ".");
+        final Runnable refresh = this::showStaged;
         boolean registrationRequested;
         boolean registrationConfirmed;
         boolean removalRequested;
 
-        Run(ServerSocket server) {
+        Run(ServerSocket server, StagedReceiver responder) {
             this.server = server;
+            this.responder = responder;
             port = server.getLocalPort();
+        }
+
+        int limitMs() {
+            return responder == null ? RUN_LIMIT_MS : 90_000;
+        }
+
+        void showStaged() {
+            if (active != this) return;
+            status.setText(portLabel() + " · " + elapsed() + "\n" + registrationLabel());
+            main.postDelayed(refresh, 1000);
         }
 
         String portLabel() {
@@ -168,6 +223,7 @@ public final class ReceiverActivity extends Activity {
         }
 
         String registrationLabel() {
+            if (responder != null) return responder.status();
             return registrationConfirmed ? "DNS-SD registration confirmed." : "DNS-SD registration unconfirmed.";
         }
 
@@ -178,7 +234,7 @@ public final class ReceiverActivity extends Activity {
 
         void listen() {
             try {
-                server.setSoTimeout(RUN_LIMIT_MS);
+                server.setSoTimeout(limitMs());
                 Socket client = server.accept();
                 String foundAt = elapsed();
                 close(client);

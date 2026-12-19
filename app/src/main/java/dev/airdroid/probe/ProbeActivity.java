@@ -26,6 +26,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -39,6 +40,8 @@ public final class ProbeActivity extends Activity {
     private static final int P2P_SCAN_PERMISSION_REQUEST = 3;
     private static final int P2P_CONTROL_PERMISSION_REQUEST = 4;
     private static final int ANONYMOUS_V3_PERMISSION_REQUEST = 5;
+    private static final int PICKER_PERMISSION_REQUEST = 6;
+    private static final int PICKER_SECONDS = 90;
     private static final int ADVERTISE_START_TIMEOUT_MS = 5_000;
     private static final long DISCOVERY_DURATION_MS = 15_000;
     private static final long SCAN_DURATION_MS = 20_000;
@@ -83,6 +86,12 @@ public final class ProbeActivity extends Activity {
     private Button discoverBluetoothBaseline;
     private Button discoverBluetoothV3;
     private Button scanSignal;
+    private Button comparePicker;
+    private TextView pickerStatus;
+    private HotspotQuestions questions;
+    private long listeningSince;
+    private final Runnable pickerTick = this::showPickerProgress;
+    private final Runnable pickerStartTimeout = () -> finishPicker(R.string.picker_failed);
     private Button p2pScan;
     private Button p2pControl;
     private TextView p2pStatus;
@@ -108,7 +117,13 @@ public final class ProbeActivity extends Activity {
         discoverBluetoothV3.setOnClickListener(view -> startBluetoothDiscovery(WakeMode.ANONYMOUS_V3));
         signalStatus = findViewById(R.id.signal_status);
         scanSignal = findViewById(R.id.scan_signal);
-        scanSignal.setOnClickListener(view -> startSignalScan());
+        scanSignal.setOnClickListener(view -> startSignalScan(false));
+        comparePicker = findViewById(R.id.compare_picker);
+        pickerStatus = findViewById(R.id.picker_status);
+        comparePicker.setOnClickListener(view -> {
+            if (questions == null) startSignalScan(true);
+            else finishPicker(R.string.picker_stopped);
+        });
         p2pStatus = findViewById(R.id.p2p_status);
         p2pScan = findViewById(R.id.p2p_scan);
         p2pControl = findViewById(R.id.p2p_control);
@@ -138,7 +153,9 @@ public final class ProbeActivity extends Activity {
             showDiscoveryStatus(activeWakeMode, getString(R.string.discovery_cancelled));
             stopDiscovery();
         }
-        if (activeSignalScan != null) {
+        if (questions != null) {
+            finishPicker(R.string.picker_stopped);
+        } else if (activeSignalScan != null) {
             finishSignalScan("");
         }
         p2pProbe.cancel();
@@ -229,9 +246,9 @@ public final class ProbeActivity extends Activity {
             } else {
                 showDiscoveryStatus(mode, getString(R.string.bluetooth_permission_denied));
             }
-        } else if (requestCode == SCAN_PERMISSION_REQUEST) {
+        } else if (requestCode == SCAN_PERMISSION_REQUEST || requestCode == PICKER_PERMISSION_REQUEST) {
             if (granted) {
-                startSignalScan();
+                startSignalScan(requestCode == PICKER_PERMISSION_REQUEST);
             } else {
                 signalStatus.setText(R.string.signal_permission_denied);
             }
@@ -271,14 +288,19 @@ public final class ProbeActivity extends Activity {
         return manager == null ? null : manager.getAdapter();
     }
 
-    private void startSignalScan() {
+    private void startSignalScan(boolean compare) {
         String permission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 ? Manifest.permission.BLUETOOTH_SCAN : Manifest.permission.ACCESS_FINE_LOCATION;
         if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {permission}, SCAN_PERMISSION_REQUEST);
+            requestPermissions(new String[] {permission},
+                    compare ? PICKER_PERMISSION_REQUEST : SCAN_PERMISSION_REQUEST);
             return;
         }
+        if (compare) startPicker();
+        else listenForBluetooth();
+    }
 
+    private void listenForBluetooth() {
         BluetoothAdapter adapter = bluetoothAdapter();
         scanner = adapter == null ? null : adapter.getBluetoothLeScanner();
         if (scanner == null) {
@@ -317,7 +339,7 @@ public final class ProbeActivity extends Activity {
         signalStatus.setText(R.string.signal_running);
         try {
             scanner.startScan(Collections.singletonList(filter), settings, activeSignalScan);
-            main.postDelayed(noSignalFound, SCAN_DURATION_MS);
+            if (questions == null) main.postDelayed(noSignalFound, SCAN_DURATION_MS);
         } catch (IllegalStateException | SecurityException error) {
             finishSignalScan(getString(R.string.signal_failed));
         }
@@ -334,6 +356,69 @@ public final class ProbeActivity extends Activity {
         }
         scanner = null;
         signalStatus.setText(message);
+        if (questions == null) setDiscoveryButtonsEnabled(true);
+    }
+
+    private void startPicker() {
+        HotspotQuestions run = new HotspotQuestions();
+        questions = run;
+        listeningSince = 0;
+        setDiscoveryButtonsEnabled(false);
+        comparePicker.setText(R.string.picker_stop);
+        comparePicker.setKeepScreenOn(true);
+        signalStatus.setText("");
+        pickerStatus.setText(R.string.picker_starting);
+        main.postDelayed(pickerStartTimeout, 5000);
+        new Thread(() -> run.listen(
+                () -> main.post(() -> {
+                    if (questions != run) return;
+                    main.removeCallbacks(pickerStartTimeout);
+                    listeningSince = SystemClock.elapsedRealtime();
+                    listenForBluetooth();
+                    showPickerProgress();
+                }),
+                () -> main.post(() -> {
+                    if (questions == run) finishPicker(R.string.picker_failed);
+                })), "hotspot-questions").start();
+    }
+
+    private int elapsedSeconds() {
+        return (int) ((SystemClock.elapsedRealtime() - listeningSince) / 1000);
+    }
+
+    private void showPickerProgress() {
+        if (elapsedSeconds() >= PICKER_SECONDS) {
+            finishPicker(R.string.picker_complete);
+            return;
+        }
+        showCounts(R.string.picker_running);
+        main.postDelayed(pickerTick, 1000);
+    }
+
+    private void showCounts(int state) {
+        pickerStatus.setText(getString(R.string.picker_counts, getString(state), elapsedSeconds(),
+                familyCounts(questions.joinedV4, questions.ipv4),
+                familyCounts(questions.joinedV6, questions.ipv6)));
+    }
+
+    private String familyCounts(boolean joined, HotspotQuestions.Counts counts) {
+        return joined ? getString(R.string.picker_family, counts.browse, counts.resolve, counts.control)
+                : getString(R.string.picker_unavailable);
+    }
+
+    private void finishPicker(int state) {
+        main.removeCallbacks(pickerStartTimeout);
+        main.removeCallbacks(pickerTick);
+        questions.close();
+        if (activeSignalScan != null) {
+            finishSignalScan(getString(state == R.string.picker_complete
+                    ? R.string.signal_empty : R.string.signal_stopped));
+        }
+        if (listeningSince == 0) pickerStatus.setText(state);
+        else showCounts(state);
+        questions = null;
+        comparePicker.setKeepScreenOn(false);
+        comparePicker.setText(R.string.picker_button);
         setDiscoveryButtonsEnabled(true);
     }
 
@@ -447,6 +532,7 @@ public final class ProbeActivity extends Activity {
         discoverBluetoothBaseline.setEnabled(enabled);
         discoverBluetoothV3.setEnabled(enabled);
         scanSignal.setEnabled(enabled);
+        comparePicker.setEnabled(enabled || questions != null);
         p2pScan.setEnabled(enabled);
         p2pControl.setEnabled(enabled);
     }

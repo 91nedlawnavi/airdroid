@@ -2,7 +2,7 @@
 
 airdroid is an Android project for sharing files directly with the built-in AirDrop on iPhone. The target is a regular Android app that works across vendors, starting with the OPPO Reno14 5G on stock ColorOS. A successful transfer uses the usual AirDrop recipient picker and acceptance prompt on iPhone and works without an iPhone app, a shared router, or vendor-specific Quick Share support.
 
-The current build is v0.5. The Reno14 detected a version 3 AirDrop Bluetooth announcement twice with the iPhone 13 mini’s AirDrop picker open. Android started both the original and anonymous v3 advertisements. Neither run found an AirDrop service on the Reno’s hotspot. A direct AirDrop connection and file transfer remain unverified. [v0.5 Bluetooth comparison and test log](docs/testing/bluetooth-comparison.md)
+The current probe is v0.6. Opening the iPhone 13 mini’s AirDrop picker coincided with a version 3 Bluetooth announcement and AirDrop searches over both IPv4 and IPv6 on the Reno14 hotspot. When the Reno answered, it received requests for the exact service name it had just generated. In a test that supplied metadata separately, the picker never requested the receiver’s host and port. The iPhone showed no recipient, and the test listener received no native AirDrop connection. [Picker test and phone results](docs/testing/picker-questions.md)
 
 ## Verified on hardware
 
@@ -21,6 +21,8 @@ The [hardware test log](docs/testing/reno14-iphone13-mini.md) includes the recor
 
 In the [v0.5 hotspot tests](docs/testing/bluetooth-comparison.md#reno14-and-iphone-13-mini-test-log), all three discovery modes detected a laptop’s test service. In the reverse direction, the Reno14 received a direct TCP connection during an iPhone Safari request. The native AirDrop picker made no observed connection to the same listener in 60 seconds. See the [receiver experiment and ESP32-C5 compatibility checks](experiments/README.md) for reproduction steps and open-source references.
 
+The [v0.6 receiver tests](docs/testing/picker-questions.md#staged-receiver-results) separated a search for nearby services from a request for metadata (TXT) and a request for the endpoint (SRV). The iPhone Safari control resolved a new local hostname and reached port 8770. The picker reached the metadata step with both **Receiving Off** and **Everyone for 10 Minutes**. A normal AirDrop prompt and file transfer remain unverified.
+
 ## What we know
 
 - The Reno14 5G's documented **Share to iPhone** flow uses O+ Connect on iOS. Google’s separate Quick Share integration works both ways with stock AirDrop. It launched on Pixel 10 and expanded to other phones. Google’s device list includes some OPPO Find models and does not list the Reno14 5G. [OPPO Reno14 documentation](https://www.oppo.com/ae/smartphones/series-reno/reno14/), [Google’s launch announcement](https://blog.google/products-and-platforms/platforms/android/quick-share-airdrop/), [Google’s compatibility list](https://www.android.com/intl/en_us/quick-share/with-iphone/)
@@ -28,6 +30,10 @@ In the [v0.5 hotspot tests](docs/testing/bluetooth-comparison.md#reno14-and-ipho
 - A WarpShare experiment reported a one-way transfer to iOS over shared Wi-Fi. That makes the LAN path useful for isolating the transfer protocol from direct radio discovery. Android's public Wi-Fi Aware API is another transport to investigate on phones that expose it. Its presence alone says nothing about compatibility with the iPhone’s built-in AirDrop. [WarpShare experiment](https://tim.wants.coffee/posts/airdrop-for-the-rest-of-us/), [Android Wi-Fi Aware API](https://developer.android.com/develop/connectivity/wifi/wifi-aware)
 
 ## Try the probe on a Reno14
+
+To test the iPhone as a sender, use **Compare picker signals** on the Reno14 hotspot. Start the comparison with the picker closed, then open **Share → AirDrop** on the iPhone. Follow the [v0.6 procedure](docs/testing/picker-questions.md) for the Safari control and separate receiver experiment.
+
+To test the iPhone as a receiver, follow these steps.
 
 1. Open **airdroid probe** and record the Wi-Fi Aware status. The Bluetooth and local network tests work independently of Wi-Fi Aware.
 2. Enable Bluetooth on both phones and use the same local network. If the Reno14 is already hosting a hotspot, connect the iPhone to it and leave the hotspot running. Set the iPhone’s AirDrop to **Everyone for 10 Minutes** and keep both phones unlocked. For tests over a hotspot, check that Android’s DNS-SD browse can receive responses on its interface.

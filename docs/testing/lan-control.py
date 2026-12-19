@@ -1,4 +1,5 @@
-"""Announce one synthetic DNS-SD service on the local Wi-Fi for two minutes."""
+"""Publish a test service, or send a short known set of DNS-SD questions."""
+import argparse
 import ipaddress
 import socket
 import struct
@@ -30,15 +31,36 @@ def packet(address, ttl):
     ])
 
 
+def questions():
+    service = "_airdrop._tcp.local"
+    instance = "airdroid-v05-control." + service
+    return b"".join([
+        struct.pack("!6H", 0, 0, 3, 0, 0, 0),
+        name(service), struct.pack("!HH", 12, 1),
+        name(instance), struct.pack("!HH", 33, 1),
+        name("adcheck.local"), struct.pack("!HH", 1, 1),
+    ])
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--questions", action="store_true",
+                        help="send three IPv4 packets for the picker test and exit")
+    args = parser.parse_args()
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as advertiser:
         advertiser.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         advertiser.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
-        advertiser.bind(("", 5353))
+        advertiser.bind(("", 0 if args.questions else 5353))
         advertiser.connect(DESTINATION)
         address = advertiser.getsockname()[0]
         if not ipaddress.ip_address(address).is_private:
             raise SystemExit("Please use the laptop on the Reno hotspot.")
+        if args.questions:
+            for _ in range(3):
+                advertiser.send(questions())
+                time.sleep(1)
+            print("Sent three IPv4 test packets, each with browse, resolve and control questions.")
+            return
         try:
             announcement = packet(address, 6)
             print("Publishing airdroid-v05-control for 120 seconds. Ctrl+C stops it.", flush=True)
