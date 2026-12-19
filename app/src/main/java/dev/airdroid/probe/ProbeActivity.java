@@ -11,6 +11,7 @@ import android.bluetooth.le.BluetoothLeAdvertiser;
 import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
 import android.bluetooth.le.ScanFilter;
+import android.bluetooth.le.ScanRecord;
 import android.bluetooth.le.ScanResult;
 import android.bluetooth.le.ScanSettings;
 import android.content.BroadcastReceiver;
@@ -28,25 +29,37 @@ import android.os.Looper;
 import android.widget.Button;
 import android.widget.TextView;
 
+import java.security.SecureRandom;
 import java.util.Collections;
 
 public final class ProbeActivity extends Activity {
     static final String AIRDROP_SERVICE = "_airdrop._tcp";
-    private static final int ADVERTISE_PERMISSION_REQUEST = 1;
+    private static final int BASELINE_PERMISSION_REQUEST = 1;
     private static final int SCAN_PERMISSION_REQUEST = 2;
     private static final int P2P_SCAN_PERMISSION_REQUEST = 3;
     private static final int P2P_CONTROL_PERMISSION_REQUEST = 4;
-    private static final int APPLE_COMPANY_ID = 0x004c;
-    private static final byte AIRDROP_MESSAGE_TYPE = 0x05;
-    private static final byte AIRDROP_MESSAGE_LENGTH = 0x12;
+    private static final int ANONYMOUS_V3_PERMISSION_REQUEST = 5;
     private static final int ADVERTISE_START_TIMEOUT_MS = 5_000;
     private static final long DISCOVERY_DURATION_MS = 15_000;
     private static final long SCAN_DURATION_MS = 20_000;
 
+    private enum WakeMode {
+        BASELINE(R.string.discover_bluetooth_baseline_button, BASELINE_PERMISSION_REQUEST),
+        ANONYMOUS_V3(R.string.discover_bluetooth_v3_button, ANONYMOUS_V3_PERMISSION_REQUEST);
+
+        final int label;
+        final int permissionRequest;
+
+        WakeMode(int label, int permissionRequest) {
+            this.label = label;
+            this.permissionRequest = permissionRequest;
+        }
+    }
+
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable noServiceFound = () -> finishDiscovery(this.activeAdvertisement == null
-            ? R.string.discovery_empty : R.string.bluetooth_discovery_empty);
-    private final Runnable advertiseStartTimeout = () -> finishDiscovery(R.string.bluetooth_start_failed);
+    private final SecureRandom random = new SecureRandom();
+    private final Runnable noServiceFound = () -> finishLanDiscovery(R.string.discovery_empty);
+    private final Runnable advertiseStartTimeout = () -> failBluetoothStart(R.string.bluetooth_start_timeout);
     private final Runnable noSignalFound = () -> finishSignalScan(getString(R.string.signal_empty));
     private final BroadcastReceiver awareStateChanged = new BroadcastReceiver() {
         @Override
@@ -60,18 +73,21 @@ public final class ProbeActivity extends Activity {
     private NsdManager.DiscoveryListener activeDiscovery;
     private BluetoothLeAdvertiser advertiser;
     private AdvertiseCallback activeAdvertisement;
+    private WakeMode activeWakeMode;
     private BluetoothLeScanner scanner;
     private ScanCallback activeSignalScan;
     private TextView awareStatus;
     private TextView discoveryStatus;
     private TextView signalStatus;
     private Button discover;
-    private Button discoverBluetooth;
+    private Button discoverBluetoothBaseline;
+    private Button discoverBluetoothV3;
     private Button scanSignal;
     private Button p2pScan;
     private Button p2pControl;
     private TextView p2pStatus;
     private P2pProbe p2pProbe;
+    private boolean started;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -86,8 +102,10 @@ public final class ProbeActivity extends Activity {
         discoveryStatus = findViewById(R.id.discovery_status);
         discover = findViewById(R.id.discover);
         discover.setOnClickListener(view -> startDiscovery());
-        discoverBluetooth = findViewById(R.id.discover_bluetooth);
-        discoverBluetooth.setOnClickListener(view -> startBluetoothDiscovery());
+        discoverBluetoothBaseline = findViewById(R.id.discover_bluetooth_baseline);
+        discoverBluetoothBaseline.setOnClickListener(view -> startBluetoothDiscovery(WakeMode.BASELINE));
+        discoverBluetoothV3 = findViewById(R.id.discover_bluetooth_v3);
+        discoverBluetoothV3.setOnClickListener(view -> startBluetoothDiscovery(WakeMode.ANONYMOUS_V3));
         signalStatus = findViewById(R.id.signal_status);
         scanSignal = findViewById(R.id.scan_signal);
         scanSignal.setOnClickListener(view -> startSignalScan());
@@ -102,6 +120,7 @@ public final class ProbeActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        started = true;
         IntentFilter filter = new IntentFilter(WifiAwareManager.ACTION_WIFI_AWARE_STATE_CHANGED);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(awareStateChanged, filter, Context.RECEIVER_NOT_EXPORTED);
@@ -113,10 +132,11 @@ public final class ProbeActivity extends Activity {
 
     @Override
     protected void onStop() {
+        started = false;
         unregisterReceiver(awareStateChanged);
         if (activeDiscovery != null || activeAdvertisement != null) {
+            showDiscoveryStatus(activeWakeMode, getString(R.string.discovery_cancelled));
             stopDiscovery();
-            discoveryStatus.setText("");
         }
         if (activeSignalScan != null) {
             finishSignalScan("");
@@ -135,20 +155,21 @@ public final class ProbeActivity extends Activity {
         }
     }
 
-    private void startBluetoothDiscovery() {
+    private void startBluetoothDiscovery(WakeMode mode) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
                 && checkSelfPermission(Manifest.permission.BLUETOOTH_ADVERTISE) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] {Manifest.permission.BLUETOOTH_ADVERTISE}, ADVERTISE_PERMISSION_REQUEST);
+            requestPermissions(new String[] {Manifest.permission.BLUETOOTH_ADVERTISE}, mode.permissionRequest);
             return;
         }
 
         BluetoothAdapter adapter = bluetoothAdapter();
         advertiser = adapter == null ? null : adapter.getBluetoothLeAdvertiser();
         if (advertiser == null) {
-            discoveryStatus.setText(R.string.bluetooth_unavailable);
+            showDiscoveryStatus(mode, getString(R.string.bluetooth_unavailable));
             return;
         }
 
+        activeWakeMode = mode;
         activeAdvertisement = new AdvertiseCallback() {
             @Override
             public void onStartSuccess(AdvertiseSettings settingsInEffect) {
@@ -161,18 +182,13 @@ public final class ProbeActivity extends Activity {
             @Override
             public void onStartFailure(int errorCode) {
                 if (activeAdvertisement == this) {
-                    clearDiscovery();
-                    discoveryStatus.setText(getString(R.string.bluetooth_error_code, errorCode));
+                    failBluetoothStart(R.string.bluetooth_error_code, errorCode);
                 }
             }
         };
 
-        // Legacy AirDrop discovery message with empty identity fields, as used by WarpShare.
-        byte[] announcement = new byte[20];
-        announcement[0] = AIRDROP_MESSAGE_TYPE;
-        announcement[1] = AIRDROP_MESSAGE_LENGTH;
         AdvertiseData data = new AdvertiseData.Builder()
-                .addManufacturerData(APPLE_COMPANY_ID, announcement)
+                .addManufacturerData(AirDropSignal.APPLE_COMPANY_ID, announcementFor(mode))
                 .build();
         AdvertiseSettings settings = new AdvertiseSettings.Builder()
                 .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
@@ -181,24 +197,37 @@ public final class ProbeActivity extends Activity {
                 .build();
 
         setDiscoveryButtonsEnabled(false);
-        discoveryStatus.setText(R.string.bluetooth_starting);
+        showDiscoveryStatus(mode, getString(R.string.bluetooth_starting));
         try {
-            advertiser.startAdvertising(settings, data, activeAdvertisement);
             main.postDelayed(advertiseStartTimeout, ADVERTISE_START_TIMEOUT_MS);
+            advertiser.startAdvertising(settings, data, activeAdvertisement);
         } catch (IllegalStateException | SecurityException error) {
-            finishDiscovery(R.string.bluetooth_start_failed);
+            failBluetoothStart(R.string.bluetooth_start_failed);
         }
+    }
+
+    private byte[] announcementFor(WakeMode mode) {
+        if (mode == WakeMode.BASELINE) {
+            return AirDropSignal.baseline();
+        }
+        byte[] tag = new byte[AirDropSignal.TAG_LENGTH];
+        random.nextBytes(tag);
+        return AirDropSignal.anonymousV3(tag);
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (!started) {
+            return;
+        }
         boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-        if (requestCode == ADVERTISE_PERMISSION_REQUEST) {
+        if (requestCode == BASELINE_PERMISSION_REQUEST || requestCode == ANONYMOUS_V3_PERMISSION_REQUEST) {
+            WakeMode mode = requestCode == BASELINE_PERMISSION_REQUEST ? WakeMode.BASELINE : WakeMode.ANONYMOUS_V3;
             if (granted) {
-                startBluetoothDiscovery();
+                startBluetoothDiscovery(mode);
             } else {
-                discoveryStatus.setText(R.string.bluetooth_permission_denied);
+                showDiscoveryStatus(mode, getString(R.string.bluetooth_permission_denied));
             }
         } else if (requestCode == SCAN_PERMISSION_REQUEST) {
             if (granted) {
@@ -261,8 +290,12 @@ public final class ProbeActivity extends Activity {
             @Override
             public void onScanResult(int callbackType, ScanResult result) {
                 if (activeSignalScan == this) {
-                    // The system filter matches the header. Do not read or retain the payload.
-                    finishSignalScan(getString(R.string.signal_found));
+                    ScanRecord record = result.getScanRecord();
+                    int version = AirDropSignal.readVersion(record == null ? null
+                            : record.getManufacturerSpecificData(AirDropSignal.APPLE_COMPANY_ID));
+                    finishSignalScan(version == AirDropSignal.VERSION_UNAVAILABLE
+                            ? getString(R.string.signal_found)
+                            : getString(R.string.signal_version_found, version));
                 }
             }
 
@@ -274,7 +307,7 @@ public final class ProbeActivity extends Activity {
             }
         };
         ScanFilter filter = new ScanFilter.Builder()
-                .setManufacturerData(APPLE_COMPANY_ID, new byte[] {AIRDROP_MESSAGE_TYPE, AIRDROP_MESSAGE_LENGTH})
+                .setManufacturerData(AirDropSignal.APPLE_COMPANY_ID, AirDropSignal.header())
                 .build();
         ScanSettings settings = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
@@ -306,7 +339,7 @@ public final class ProbeActivity extends Activity {
 
     private void startDiscovery() {
         if (nsdManager == null) {
-            finishDiscovery(R.string.discovery_failed);
+            finishLanDiscovery(R.string.discovery_failed);
             return;
         }
 
@@ -318,8 +351,7 @@ public final class ProbeActivity extends Activity {
             public void onServiceFound(NsdServiceInfo service) {
                 main.post(() -> {
                     if (activeDiscovery == this) {
-                        finishDiscovery(activeAdvertisement == null
-                                ? R.string.discovery_found : R.string.bluetooth_discovery_found);
+                        finishLanDiscovery(R.string.discovery_found);
                     }
                 });
             }
@@ -328,8 +360,8 @@ public final class ProbeActivity extends Activity {
             public void onStartDiscoveryFailed(String serviceType, int errorCode) {
                 main.post(() -> {
                     if (activeDiscovery == this) {
+                        showLanStatus(R.string.discovery_error_code, errorCode);
                         clearDiscovery();
-                        discoveryStatus.setText(getString(R.string.discovery_error_code, errorCode));
                     }
                 });
             }
@@ -346,20 +378,37 @@ public final class ProbeActivity extends Activity {
 
         activeDiscovery = listener;
         setDiscoveryButtonsEnabled(false);
-        discoveryStatus.setText(activeAdvertisement == null
-                ? R.string.discovery_running : R.string.bluetooth_discovery_running);
+        showLanStatus(R.string.discovery_running);
         try {
             nsdManager.discoverServices(AIRDROP_SERVICE, NsdManager.PROTOCOL_DNS_SD, listener);
             main.postDelayed(noServiceFound, DISCOVERY_DURATION_MS);
         } catch (IllegalArgumentException | IllegalStateException | SecurityException error) {
+            showLanStatus(R.string.discovery_failed);
             clearDiscovery();
-            discoveryStatus.setText(R.string.discovery_failed);
         }
     }
 
-    private void finishDiscovery(int message) {
+    private void failBluetoothStart(int message, Object... args) {
+        showDiscoveryStatus(activeWakeMode, getString(message, args));
         stopDiscovery();
-        discoveryStatus.setText(message);
+    }
+
+    private void finishLanDiscovery(int message) {
+        showLanStatus(message);
+        stopDiscovery();
+    }
+
+    private void showLanStatus(int message, Object... args) {
+        String status = getString(message, args);
+        if (activeWakeMode != null) {
+            status = getString(R.string.bluetooth_discovery_status, status);
+        }
+        showDiscoveryStatus(activeWakeMode, status);
+    }
+
+    private void showDiscoveryStatus(WakeMode mode, String status) {
+        discoveryStatus.setText(mode == null ? status
+                : getString(R.string.discovery_mode_status, getString(mode.label), status));
     }
 
     private void stopDiscovery() {
@@ -370,8 +419,8 @@ public final class ProbeActivity extends Activity {
         }
         try {
             nsdManager.stopServiceDiscovery(listener);
-        } catch (IllegalArgumentException ignored) {
-            // The system can remove the listener before reporting a start failure.
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+            // The listener or the network service may already be gone.
         }
     }
 
@@ -381,6 +430,7 @@ public final class ProbeActivity extends Activity {
         main.removeCallbacks(advertiseStartTimeout);
         AdvertiseCallback advertisement = activeAdvertisement;
         activeAdvertisement = null;
+        activeWakeMode = null;
         if (advertisement != null) {
             try {
                 advertiser.stopAdvertising(advertisement);
@@ -394,7 +444,8 @@ public final class ProbeActivity extends Activity {
 
     private void setDiscoveryButtonsEnabled(boolean enabled) {
         discover.setEnabled(enabled);
-        discoverBluetooth.setEnabled(enabled);
+        discoverBluetoothBaseline.setEnabled(enabled);
+        discoverBluetoothV3.setEnabled(enabled);
         scanSignal.setEnabled(enabled);
         p2pScan.setEnabled(enabled);
         p2pControl.setEnabled(enabled);

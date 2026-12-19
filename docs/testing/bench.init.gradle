@@ -1,0 +1,8 @@
+beforeProject { project ->
+    project.pluginManager.withPlugin('com.android.application') {
+        project.androidComponents.finalizeDsl { android ->
+            android.buildTypes.debug.applicationIdSuffix = '.ad5'
+            android.sourceSets.debug.res.srcDir(project.rootProject.file('docs/testing/bench-res'))
+        }
+    }
+}
