@@ -9,9 +9,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 import dev.airdroid.probe.StagedReceiver;
@@ -34,8 +37,9 @@ public final class ReceiverActivity extends Activity {
     private NsdManager nsd;
     private Button control;
     private Button staged;
-    private CheckBox bundle;
-    private CheckBox separate;
+    private Spinner mode;
+    private CheckBox longTtl;
+    private CheckBox extendedFlags;
     private TextView status;
     private Run active;
     private Run displayed;
@@ -45,16 +49,17 @@ public final class ReceiverActivity extends Activity {
         super.onCreate(savedInstanceState);
         nsd = getSystemService(NsdManager.class);
 
-        LinearLayout layout = new LinearLayout(this);
-        layout.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
         int padding = Math.round(24 * getResources().getDisplayMetrics().density);
-        layout.setPadding(padding, padding, padding, padding);
-        layout.setOnApplyWindowInsetsListener((view, insets) -> {
+        scroll.setOnApplyWindowInsetsListener((view, insets) -> {
             var bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
-            view.setPadding(padding + bars.left, padding + bars.top,
-                    padding + bars.right, padding + bars.bottom);
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom);
             return insets;
         });
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(padding, padding, padding, padding);
+        scroll.addView(layout);
 
         TextView title = new TextView(this);
         title.setText("AirDrop LAN receiver test");
@@ -77,24 +82,33 @@ public final class ReceiverActivity extends Activity {
         staged.setOnClickListener(view -> start(true));
         layout.addView(staged);
 
-        separate = new CheckBox(this);
-        separate.setText("Answer TXT and SRV separately");
-        layout.addView(separate);
-        bundle = new CheckBox(this);
-        bundle.setText("Include addresses with service details");
-        layout.addView(bundle);
-        separate.setOnCheckedChangeListener((button, checked) -> {
-            if (checked) bundle.setChecked(false);
-            bundle.setEnabled(!checked);
-        });
-        separate.setChecked(true);
+        mode = new Spinner(this);
+        ArrayAdapter<String> choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
+        for (StagedReceiver.Mode option : StagedReceiver.Mode.values()) {
+            choices.add(switch (option) {
+                case SEPARATE -> "TXT and SRV separately";
+                case TOGETHER -> "TXT + SRV together";
+                case BUNDLE -> "TXT + SRV with addresses";
+                case COMPLETE -> "Full details with browse (RFC 6763)";
+            });
+        }
+        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        mode.setAdapter(choices);
+        mode.setMinimumHeight(padding * 2);
+        layout.addView(mode);
+        longTtl = new CheckBox(this);
+        longTtl.setText("Use 30 s TXT lifetime (default 10 s)");
+        layout.addView(longTtl);
+        extendedFlags = new CheckBox(this);
+        extendedFlags.setText("Use flags=1019 (default 137)");
+        layout.addView(extendedFlags);
 
         status = new TextView(this);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         status.setText("Use the standard Android service or reply in stages on the Reno hotspot. "
                 + "The listener closes the first TCP connection without reading data.");
         layout.addView(status);
-        setContentView(layout);
+        setContentView(scroll);
     }
 
     @Override
@@ -122,14 +136,14 @@ public final class ReceiverActivity extends Activity {
 
         String id = String.format(Locale.ROOT, "%012x", random.nextLong() & 0xffffffffffffL);
         Run run = new Run(server, inStages
-                ? new StagedReceiver(id, server.getLocalPort(), bundle.isChecked(), separate.isChecked())
+                ? new StagedReceiver(id, server.getLocalPort(),
+                        StagedReceiver.Mode.values()[mode.getSelectedItemPosition()],
+                        longTtl.isChecked() ? 30 : 10, extendedFlags.isChecked() ? 1019 : 137)
                 : null);
         active = run;
         displayed = run;
         control.setText("Stop receiver test");
-        staged.setEnabled(false);
-        separate.setEnabled(false);
-        bundle.setEnabled(false);
+        setStagedControlsEnabled(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         main.postDelayed(run.timeout, run.limitMs());
         if (inStages) {
@@ -157,6 +171,13 @@ public final class ReceiverActivity extends Activity {
         new Thread(run::listen, "receiver-test-accept").start();
     }
 
+    private void setStagedControlsEnabled(boolean enabled) {
+        staged.setEnabled(enabled);
+        mode.setEnabled(enabled);
+        longTtl.setEnabled(enabled);
+        extendedFlags.setEnabled(enabled);
+    }
+
     private static ServerSocket openServer() throws IOException {
         try {
             return new ServerSocket(PREFERRED_PORT, 1);
@@ -176,9 +197,7 @@ public final class ReceiverActivity extends Activity {
         close(run.server);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         control.setText("Start receiver test");
-        staged.setEnabled(true);
-        separate.setEnabled(true);
-        bundle.setEnabled(!separate.isChecked());
+        setStagedControlsEnabled(true);
         status.setText(run.portLabel() + "\n" + run.registrationLabel() + "\n" + outcome);
         run.unregister();
     }

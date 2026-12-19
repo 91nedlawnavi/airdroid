@@ -50,10 +50,14 @@ final class HotspotQuestions implements AutoCloseable {
     final Counts ipv6 = new Counts();
 
     void listen(Runnable ready, Runnable failed) {
+        listen("ap0", false, ready, failed);
+    }
+
+    void listen(String interfaceName, boolean ipv6Only, Runnable ready, Runnable failed) {
         try (MulticastSocket listener = new MulticastSocket(null)) {
             socket = listener;
             if (closed) return;
-            NetworkInterface hotspot = NetworkInterface.getByName("ap0");
+            NetworkInterface hotspot = NetworkInterface.getByName(interfaceName);
             if (hotspot == null) {
                 failed.run();
                 return;
@@ -61,7 +65,7 @@ final class HotspotQuestions implements AutoCloseable {
             List<InterfaceAddress> local = hotspot.getInterfaceAddresses();
             listener.setReuseAddress(true);
             listener.bind(new InetSocketAddress(PORT));
-            joinedV4 = join(listener, hotspot, "224.0.0.251");
+            joinedV4 = !ipv6Only && join(listener, hotspot, "224.0.0.251");
             joinedV6 = join(listener, hotspot, "ff02::fb");
             if (!joinedV4 && !joinedV6) {
                 failed.run();
@@ -74,6 +78,9 @@ final class HotspotQuestions implements AutoCloseable {
                 packet.setLength(bytes.length);
                 listener.receive(packet);
                 InetAddress source = packet.getAddress();
+                if (ipv6Only && (!(source instanceof Inet6Address v6Source)
+                        || !v6Source.isLinkLocalAddress()
+                        || v6Source.getScopeId() != hotspot.getIndex())) continue;
                 if (!onHotspot(source, local, hotspot.getIndex())) continue;
                 int matches = filter.match(bytes, packet.getLength());
                 if (matches == 0) continue;

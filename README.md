@@ -2,7 +2,7 @@
 
 airdroid is an Android project for sharing files directly with the built-in AirDrop on iPhone. The target is a regular Android app that works across vendors, starting with the OPPO Reno14 5G on stock ColorOS. A successful transfer uses the usual AirDrop recipient picker and acceptance prompt on iPhone and works without an iPhone app, a shared router, or vendor-specific Quick Share support.
 
-The current probe is v0.6. Opening the iPhone 13 mini’s AirDrop picker coincided with a version 3 Bluetooth announcement and AirDrop searches over both IPv4 and IPv6 on the Reno14 hotspot. When the Reno answered, it received requests for the exact service name it had just generated. In a test that supplied metadata separately, the picker never requested the receiver’s host and port. The iPhone showed no recipient, and the test listener received no native AirDrop connection. [Picker test and phone results](docs/testing/picker-questions.md)
+The current probe is v0.6. The iPhone 13 mini’s AirDrop picker triggered Bluetooth v3 announcements and IPv4 and IPv6 searches on the Reno14 hotspot. In the separate **LAN receiver 0.5** experiment, tripling the TXT cache lifetime moved repeated questions from about 8 to 23 seconds. This suggests that the answers reached a client. Sending the host and port in the first browse reply produced hostname queries without a separate SRV lookup. The picker still showed no recipient, while Safari reached the same listener in a separate run. [Measurements and possible AWDL workaround](docs/testing/picker-questions.md#txt-refresh-and-first-browse-replies)
 
 ## Verified on hardware
 

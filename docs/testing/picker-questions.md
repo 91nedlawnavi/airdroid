@@ -64,6 +64,37 @@ The 0.3 receiver tracked question types. All eight instance packets in the first
 
 **Manual control.** An earlier window expired without a confirmed Safari attempt. In the completed control, the operator entered the new hostname in Safari. The listener accepted one TCP connection and did not record the connection’s address family or client. The elapsed time includes typing. Together, the controls show that a client could learn the name, request details and reach a socket on this hotspot. They leave the native picker’s eligibility and transport decisions open.
 
+## TXT refresh and first browse replies
+
+On December 19, 2026 UTC we tested [receiver 0.5](../../experiments/README.md#staged-replies-on-the-reno-hotspot) on the same Reno14 hotspot and iPhone 13 mini, starting from [`72be507`](https://github.com/91nedlawnavi/airdroid/commit/72be50762ad88d6ffe3df9916e32a0d79c560e34). The iPhone was sending with **Receiving Off**. The receiver ran on TCP port 8770. Each 90-second window used a new instance and host. We opened the picker after starting the receiver and closed it between trials. Counts are datagrams, shown as **IPv4 / IPv6**. Each exact instance question was for TXT. The SRV, instance ANY and local send error counters stayed at zero.
+
+| Reply mode | TXT lifetime | flags | Browse | TXT | Host | Sent | TCP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Separate | 10 s | 137 | 12 / 6 | 7 / 1 | 0 / 0 | 16 / 6 | No connection observed¹ |
+| Separate | 30 s | 137 | 16 / 8 | 4 / 2 | 0 / 0 | 14 / 9 | None |
+| Full details with browse | 10 s | 137 | 16 / 8 | 9 / 1 | 6 / 0 | 25 / 8 | None |
+| Full details with browse | 10 s | 1019 | 14 / 7 | 8 / 2 | 4 / 0 | 16 / 7 | None |
+
+¹ The first UI readback retained the final counters and omitted the outcome line. The listener was still active at 63.6 seconds. The other rows include the final outcome.
+
+**Are the TXT answers getting through?** We timed exact TXT questions from the most recent successful local TXT send on either IP family. With a 10-second lifetime the delays were 7.8, 7.9, 7.8, 7.9, 7.8 and 7.8 seconds. Changing only TXT lifetime to 30 seconds gave an early 1.0-second repeat followed by 23.4 and 23.3 seconds. The PTR lifetime stayed at 10 seconds. The roughly threefold change is strong evidence that a client cached TXT and refreshed it. The recurring gaps are close to the [80% refresh point for unique mDNS answers](https://www.rfc-editor.org/rfc/rfc6762.html#section-5.2). They cannot identify a process or explain the early repeat.
+
+**Why no SRV?** [Apple’s DNS-SD guide](https://developer.apple.com/library/archive/documentation/Networking/Conceptual/dns_discovery_api/Articles/resolving.html) describes independent TXT monitoring. Apple’s [Bonjour resolver starts both queries](https://github.com/apple-oss-distributions/mDNSResponder/blob/d4658af3f5f291311c6aee4210aa6d39bda82bbe/mDNSShared/uds_daemon.c#L3465-L3475). The separated trials are consistent with a browser monitoring metadata without choosing this hotspot service for a connection.
+
+**Can the sender learn the endpoint anyway?** We included SRV, TXT and addresses as additional records in the first PTR reply, as [RFC 6763 §12.1](https://www.rfc-editor.org/rfc/rfc6763.html#section-12.1) recommends. Questions for the fresh hostname are evidence a peer learned it from the reply. The name also occurs in address records, so these questions alone cannot prove that a client used the SRV port. A separate SRV lookup is unnecessary in this mode.
+
+Both full replies produced hostname questions without an accepted connection. Changing the decimal flags to match the [ESP32-C5 receiver](https://github.com/Curtion/esp32-airdrop/blob/fbd34ee698730a3b73a95ea89377de34869be11e/main/mdns_wire.cpp#L14) did not change that outcome. The picker displayed **No People Found** during the 137 trials. Different picker-open times, packet loss and caching prevent ranking profiles by the totals.
+
+For a separate Safari control we kept the full reply and flags 1019, closed the picker and started a fresh run. Safari opened the displayed URL. The Reno saw one hostname query and sent one response on each family, with zero browse and instance queries. It accepted a TCP connection at 26.0 seconds, including typing time. This verifies a reachable listener over the hotspot. The test closes the socket before TLS and cannot implement a recipient or verify a transfer.
+
+### Transport hypothesis and workaround
+
+[Apple describes peer-to-peer Wi-Fi for AirDrop discovery and connection](https://support.apple.com/guide/security/airdrop-security-sec2261183f4/web). The [airdrop-linux team](https://github.com/kimsherry/airdrop-linux/blob/996eab120073a66e3313e8750d1bee06f0147d76/README.md#L151-L161) observed cached LAN instances without a visible recipient and [reported a default AWDL interface check](https://github.com/kimsherry/airdrop-linux/blob/996eab120073a66e3313e8750d1bee06f0147d76/README.md#L217-L236) in a different iOS release (27.2). This makes interface selection a leading explanation. We cannot establish the exact decision on iOS 26.5.2 from Android hotspot measurements.
+
+The [Linux control](../../experiments/README.md#linux-awdl-control) can put both the advertisement and TCP listener on an existing AWDL link using the same reply code. With compatible hardware, compare a hotspot-only run to an AWDL-only run and check for TCP on the direct interface. A connection only on AWDL would support the interface hypothesis. A failure on both paths leaves metadata, peer eligibility and transport setup open.
+
+For the stock Reno, one candidate is the [ESP32-C5 USB bridge](../../experiments/README.md#esp32-c5-usb-bridge). [Curtion’s firmware](https://github.com/Curtion/esp32-airdrop) handles the direct radio and AirDrop protocols with a Windows host. The Android app would need a USB host implementation and local acceptance UI. Only the offline codec checks have been run here. A normal Android hotspot has no public switch to put its mDNS replies on the iPhone’s AWDL interface.
+
 ## Optional local iPhone diagnostics
 
 Use a laptop you trust. The [libimobiledevice log reader](https://github.com/libimobiledevice/libimobiledevice/blob/844a88b8acaf531c6b80f8163b7a2f7ebb76b200/docs/idevicesyslog.1) can stream process-filtered messages from a paired iPhone. The laptop maintains the USB trust relationship. The Android project needs no iPhone pairing files or remote USB access.
@@ -74,7 +105,7 @@ Connect the unlocked iPhone by USB, approve trust locally if necessary and check
 python3 docs/testing/ios-discovery-counts.py
 ```
 
-The default mode requests `sharingd` messages only. If the tool supports `--syslog-relay`, try `python3 docs/testing/ios-discovery-counts.py --relay` for the legacy service. This mode includes AirDrop UI and mDNSResponder counts as a check on the log stream. Only mDNSResponder lines that contain `_airdrop._tcp` contribute to topic counts.
+The default mode requests `sharingd` messages only. If the tool supports `--syslog-relay`, try `python3 docs/testing/ios-discovery-counts.py --relay` for the legacy service. In relay mode the helper counts the local stream before applying process filters in Python. `connected` counts relay startup markers, so a single marker in the first window is normal. `lines` counts the other lines. `mentions` includes any reference to a target process. The process counters require a matching process name and PID in the prefix. Only mDNSResponder lines that contain `_airdrop._tcp` contribute to topic counts.
 
 After ten seconds the helper prompts the operator to start the staged receiver on the Reno and open the iPhone picker. The second window lasts 50 seconds including preparation time. The script prints fixed categories and totals, discards message contents and terminates its log reader. Keep raw logs private. iOS may omit or redact messages. The two windows have different lengths and the totals count lines containing words. A mention of AWDL does not show a channel or prove a connection. An exclusion term does not identify what was filtered. This test gives no interactive shell or debugger access to Apple’s service.
 
@@ -86,6 +117,21 @@ On this laptop, `idevicesyslog 1.4.0` returned no matching lines in the default 
 | Picker cue, 50 s | 611 | 174 | 72 | 9 | 3 | 24 | 0 | 14 | 8 | 2 | 7 |
 
 Both windows had zero AirDrop UI lines. The counts establish that the USB log stream was working. They cannot show which peer a message concerned, whether it was an error, or which transport iOS selected. For example, the eight lines matching “connect” do not establish eight connections. The Android listener accepted none during the test.
+
+**Receiver 0.5 repeat with the USB helper.** We reran the 10-second separate profile with flags 137 after limiting the timing display to one sample per successful TXT send. The Reno counted 15 / 9 browse, 7 / 1 TXT and zero SRV, ANY and host questions (IPv4 / IPv6). It sent 17 / 7 replies without send errors. Gaps were 7.8, 28.5, 7.8, 8.1, 8.2 and 8.1 seconds. The longer gap is unexplained. The listener timed out after 90 seconds.
+
+The updated helper checks for interface and exclusion terms together on a single discovery-related `sharingd` line, plus TXT and flag exclusions. Both windows reported zero lines from all three processes on this attempt. The USB sample gives no evidence for or against an interface check. Treat a window with no process lines as missing data.
+
+Pair validation then succeeded on Kali. An eight-second unfiltered relay check showed one connection marker and 705 lines including the marker. Two lines mentioned a target process. We moved relay filtering into the helper to distinguish an empty stream from a lack of relevant process lines.
+
+The repeat with the revised relay helper returned these local totals.
+
+| Window | Relay connection markers | Other lines | Process mentions | sharingd | mDNSResponder | AirDrop UI | AirDrop | Bonjour | AWDL |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Closed, 10 s | 1 | 8,542 | 219 | 98 | 94 | 0 | 29 | 1 | 1 |
+| Picker cue, 50 s | 0 | 1,670 | 5 | 0 | 5 | 0 | 0 | 0 | 0 |
+
+The connection marker occurs at startup. The helper assigns lines by arrival time on the laptop. The large initial burst could include older messages. No same-line interface or metadata exclusion appeared in the closed sample. No `sharingd` lines appeared in the picker sample, even though the receiver counted 19 exact TXT requests in its first 39.5 seconds. At that point the Reno showed 11 / 8 TXT questions, zero SRV, ANY and host questions and no TCP connection. ADB lost the device before the final readback. The phone windows start independently and should not be aligned packet by packet.
 
 ## Offline checks
 
@@ -102,6 +148,7 @@ javac -d "$fixture_classes" \
 java -cp "$fixture_classes" dev.airdroid.probe.MdnsQuestionsFixture \
   $(python3 -c 'import runpy; m=runpy.run_path("docs/testing/lan-control.py"); print(m["questions"]().hex(), m["packet"]("192.0.2.42", 6).hex())')
 java -cp "$fixture_classes" dev.airdroid.probe.ServiceAnswersFixture
+python3 docs/testing/ios-discovery-counts-fixture.py
 ```
 
-The second fixture checks seven replies byte for byte, including TXT-only and SRV-only responses. It prints each synthetic packet in hexadecimal.
+The second fixture checks 14 replies byte for byte, including TXT-only, SRV-only, mixed questions and full browse responses. It also checks per-record rate limits and TXT timing. It prints each synthetic packet in hexadecimal. The Python fixture checks the USB helper against synthetic messages, including process names mentioned by another process and private fields that must never appear in the output.

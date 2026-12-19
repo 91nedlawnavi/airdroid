@@ -14,24 +14,43 @@ final class ServiceAnswers {
     private final String instance;
     private final String target;
     private final int port;
+    private final int txtTtl;
+    private final byte[] flags;
 
-    ServiceAnswers(String id, String hostname, int port) {
+    ServiceAnswers(String id, String hostname, int port, int txtTtl, int flags) {
         instance = id + "." + TYPE;
         target = hostname + ".local";
         this.port = port;
+        this.txtTtl = txtTtl;
+        this.flags = ("flags=" + flags).getBytes(StandardCharsets.US_ASCII);
     }
 
-    byte[] packet(int matches, List<InetAddress> addresses, boolean bundle) throws IOException {
+    byte[] packet(int answers, int additional, List<InetAddress> addresses) throws IOException {
         ByteArrayOutputStream records = new ByteArrayOutputStream();
-        DataOutputStream answers = new DataOutputStream(records);
+        DataOutputStream data = new DataOutputStream(records);
+        int count = writeRecords(data, answers, addresses);
+        if (count == 0) throw new IOException("No eligible test records");
+        int extra = writeRecords(data, additional & ~answers, addresses);
+        ByteArrayOutputStream result = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(result);
+        out.writeShort(0);
+        out.writeShort(0x8400);
+        out.writeShort(0);
+        out.writeShort(count);
+        out.writeShort(0);
+        out.writeShort(extra);
+        records.writeTo(result);
+        return result.toByteArray();
+    }
+
+    private int writeRecords(DataOutputStream answers, int matches, List<InetAddress> addresses)
+            throws IOException {
         int count = 0;
-        int additional = 0;
         if ((matches & MdnsQuestions.BROWSE) != 0) {
             record(answers, TYPE, 12, name(instance));
             count++;
         }
-        boolean srvRequested = (matches & (MdnsQuestions.RESOLVE | MdnsQuestions.ASKED_SRV)) != 0;
-        if (srvRequested) {
+        if ((matches & MdnsQuestions.ASKED_SRV) != 0) {
             ByteArrayOutputStream srv = new ByteArrayOutputStream();
             DataOutputStream data = new DataOutputStream(srv);
             data.writeShort(0);
@@ -41,34 +60,21 @@ final class ServiceAnswers {
             record(answers, instance, 33, srv.toByteArray());
             count++;
         }
-        if ((matches & (MdnsQuestions.RESOLVE | MdnsQuestions.ASKED_TXT)) != 0) {
-            byte[] flags = "flags=137".getBytes(StandardCharsets.US_ASCII);
+        if ((matches & MdnsQuestions.ASKED_TXT) != 0) {
             ByteArrayOutputStream txt = new ByteArrayOutputStream();
             txt.write(flags.length);
             txt.write(flags);
             record(answers, instance, 16, txt.toByteArray());
             count++;
         }
-        boolean askedForHost = (matches & MdnsQuestions.CONTROL) != 0;
-        if (askedForHost || (bundle && srvRequested)) {
+        if ((matches & MdnsQuestions.CONTROL) != 0) {
             for (InetAddress address : addresses) {
                 byte[] raw = address.getAddress();
                 record(answers, target, raw.length == 4 ? 1 : 28, raw);
-                if (askedForHost) count++;
-                else additional++;
+                count++;
             }
         }
-        if (count == 0) throw new IOException("No eligible test records");
-        ByteArrayOutputStream result = new ByteArrayOutputStream();
-        DataOutputStream out = new DataOutputStream(result);
-        out.writeShort(0);
-        out.writeShort(0x8400);
-        out.writeShort(0);
-        out.writeShort(count);
-        out.writeShort(0);
-        out.writeShort(additional);
-        records.writeTo(result);
-        return result.toByteArray();
+        return count;
     }
 
     private static byte[] name(String value) throws IOException {
@@ -83,12 +89,12 @@ final class ServiceAnswers {
         return out.toByteArray();
     }
 
-    private static void record(DataOutputStream out, String owner, int type, byte[] data)
+    private void record(DataOutputStream out, String owner, int type, byte[] data)
             throws IOException {
         out.write(name(owner));
         out.writeShort(type);
         out.writeShort(type == 12 ? 1 : 0x8001);
-        out.writeInt(TTL);
+        out.writeInt(type == 16 ? txtTtl : TTL);
         out.writeShort(data.length);
         out.write(data);
     }

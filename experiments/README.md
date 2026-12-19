@@ -21,19 +21,47 @@ On December 18, 2026 UTC, the OPPO Reno14 5G registered the service on hotspot i
 
 ### Staged replies on the Reno hotspot
 
-The second button, **Answer picker in stages**, runs a separate mDNS experiment on `ap0`. It answers a browse with a PTR record pointing to this run’s random service ID. It only answers instance questions for that ID. The TXT record carries `flags=137` and the SRV record gives the listener’s host and port. A request for this run’s hostname gets the private IPv4 and link-local IPv6 records available on `ap0`.
+The **Answer picker in stages** button runs receiver 0.5 on `ap0`. Choose the reply mode in the menu below the button. The other button, **Start receiver test**, still uses Android’s own registration with `flags=137` and ignores these settings.
 
-| Setting | Reply to a TXT question | What this tests |
+| Reply mode | First PTR reply | Reply to a TXT question |
 | --- | --- | --- |
-| **Answer TXT and SRV separately** (default) | TXT alone | Will the sender ask for the endpoint? A separate SRV question gets the SRV record. An ANY question gets both records. |
-| Both boxes unchecked | TXT and SRV | Will the sender ask for the hostname’s addresses? |
-| **Include addresses with service details** | TXT and SRV with the addresses in the additional section | Will the sender connect when all records are supplied? |
+| **TXT and SRV separately** (default) | Instance name | TXT alone. Only SRV or ANY for this instance reveals the endpoint. |
+| **TXT + SRV together** | Instance name | TXT and SRV |
+| **TXT + SRV with addresses** | Instance name | TXT and SRV with addresses as additional records |
+| **Full details with browse (RFC 6763)** | Instance name plus SRV, TXT and addresses as additional records | TXT with SRV and addresses as additional records |
 
-1. Close the iPhone picker completely. Leave the phones unlocked on the Reno hotspot. Tap **Answer picker in stages**, then open **Share → AirDrop** on the iPhone. Leave it open without selecting a recipient. Keep Safari closed.
-2. Record the IPv4 and IPv6 rows, the listener outcome and the checkbox state. Wait for the run to end and close the picker. Repeat with each setting in the table. Each run has a fresh service ID and host label.
-3. For a separate control, keep the picker closed, start a new run and enter the displayed `http://…local:8770/` address in iPhone Safari before the timer expires. Use the displayed port if different. Look for a hostname question and an accepted TCP connection. The app closes the socket immediately, so Safari may show an error.
+The last mode offers the endpoint even to a client that never asks for SRV. It follows the [DNS-SD recommendation for PTR replies](https://www.rfc-editor.org/rfc/rfc6763.html#section-12.1). An explicit question for the same record puts it in the answer section just once. Address records use the private IPv4 and link-local IPv6 addresses available on the hotspot.
 
-The receiver sends multicast replies at most once per record group per second per address family. It stops on the first TCP connection, manual stop, backgrounding or 90 seconds. Records expire after 10 seconds. This is a diagnostic subset of mDNS with no general service registry, conflict handling or file transfer. **Sent** counts successful local sends. Only a matching question for the new instance or hostname provides evidence of a peer learning it. A cached SRV or address record can remove the need for a follow-up question. No contact information, request body or peer identity is stored. [Hardware results and interpretation](../docs/testing/picker-questions.md#staged-receiver-results)
+1. Close the iPhone picker. Keep both phones unlocked on the Reno hotspot. Leave Safari closed. Start with both boxes clear. Tap **Answer picker in stages** on Android, then open **Share → AirDrop** on iPhone. Do not select a recipient.
+2. Record both count rows, the TXT intervals, the TCP outcome and the picker display. Close the picker between trials. Each run uses a fresh service instance and hostname.
+3. Repeat **TXT and SRV separately** with **Use 30 s TXT lifetime**. This changes only the TXT cache lifetime. Compare the delays between a successful local TXT send and a later TXT question. The display shows up to ten delays to one decimal place. It uses the latest send across both families, ignores questions within 0.5 seconds of that send and records at most one delay per send. Use recurring delays to check for cache refreshes.
+4. Clear the lifetime box and try **Full details with browse**. Compare with **Use flags=1019** under the same conditions. This substitutes the decimal value in the [ESP32-C5 advertisement](https://github.com/Curtion/esp32-airdrop/blob/fbd34ee698730a3b73a95ea89377de34869be11e/main/mdns_wire.cpp#L14). Look for a TCP connection. Zero SRV questions are expected if the sender already has the record.
+5. For a separate control, keep the picker closed, start a new run and enter the displayed `http://…local:8770/` address in iPhone Safari. Use the displayed port if different. The listener closes the first connection immediately, so Safari may show an error.
+
+The receiver multicasts each record group at most once per second per family. It stops on the first TCP connection, manual stop, backgrounding or 90 seconds. Records expire after 10 seconds except when the 30-second TXT option is enabled. **Sent** counts local transmissions. **TXT sent** includes additional records. The receiver counts questions even when it suppresses a reply. It stores no peer identity, contact information or application data. This diagnostic subset of mDNS lacks a general service registry and conflict handling. [Hardware results and interpretation](../docs/testing/picker-questions.md#txt-refresh-and-first-browse-replies)
+
+### Linux AWDL control
+
+The [desktop control](lan-receiver/AwdlControl.java) uses the Android experiment’s question parser, response encoder and counters. It requires an **existing, working** `awdl0` interface with a link-local IPv6 address. It cannot create a radio link, alter the driver or receive a file. It binds TCP 8770 to that address and joins the IPv6 mDNS group on the same interface. The IPv4 row will say **Group unavailable** by design.
+
+[Owly’s Linux hardware reports](https://github.com/t4t5/owly/blob/b611c3024924cf9fa20a048dfeaaafd3ce1e39c2/README.md#L115-L149) include a successful test on a USB MT7612U (`0e8d:7612`) and a failed test on an Intel 8265 (`8086:24fd`, the ID on this bench). The latter had firmware resets on another machine. Results may vary with firmware and kernel. An exclusive radio session can disconnect regular Wi-Fi. Use a separate, compatible adapter or an independent connection for the test. Leave other AirDrop receivers stopped during the comparison.
+
+With JDK 17 or newer, build from the repository root.
+
+```sh
+classes=$(mktemp -d)
+javac --release 17 -d "$classes" \
+  shared/mdns/src/main/java/dev/airdroid/probe/*.java \
+  experiments/lan-receiver/src/main/java/dev/airdroid/probe/ServiceAnswers.java \
+  experiments/lan-receiver/src/main/java/dev/airdroid/probe/StagedReceiver.java \
+  experiments/lan-receiver/AwdlControl.java
+jar --create --file "$classes/awdl-control.jar" --main-class dev.airdroid.probe.AwdlControl -C "$classes" dev
+java -jar "$classes/awdl-control.jar"
+```
+
+Open the iPhone picker at the listening cue. Record whether separate TXT and SRV replies elicit an SRV question or incoming TCP within 90 seconds. Close the picker and repeat with `java -jar "$classes/awdl-control.jar" full` to offer the endpoint in the first reply. Both modes use decimal flags 137 and 10-second records. If neither gets a browse, verify the link with a working AWDL receiver before drawing conclusions. A TCP connection only on AWDL would support the [interface hypothesis](../docs/testing/picker-questions.md#transport-hypothesis-and-workaround). The listener closes immediately, before the AirDrop handshake.
+
+For an offline check, we used an isolated Linux network namespace with two ends of a virtual Ethernet pair. An IPv6 test client obtained TXT and SRV separately in the default mode and read the endpoint directly from the PTR reply in full mode. Both accepted TCP. This tests the software path only. A physical AWDL trial remains open.
 
 ## ESP32-C5 USB bridge
 
